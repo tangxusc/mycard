@@ -108,4 +108,30 @@ export class SessionStore {
     if (!row || row.status !== "active") return null;
     return row;
   }
+
+  /**
+   * 统计某 IP 哈希在时间窗内的会话数与累计 token 用量(IP 维度限流用)。
+   * 数据源即本表:token 随每轮 recordTurn 动态累加,D1 是唯一权威,
+   * 故直接聚合而非用 KV 缓存(缓存必与 D1 漂移)。
+   * @param ipHash 客户端 IP 的 sha256 哈希
+   * @param windowMs 时间窗毫秒数
+   * @param now 当前时间(epoch ms)
+   * @returns 窗内会话数(sessions)与 token 累计(tokens)
+   */
+  async getIpUsageWithin(
+    ipHash: string,
+    windowMs: number,
+    now: number,
+  ): Promise<{ sessions: number; tokens: number }> {
+    // COALESCE 保证无匹配行时 SUM 返回 0 而非 null;created_at >= 为窗口下界(含边界)
+    const row = await this.db
+      .prepare(
+        `SELECT COUNT(*) AS n, COALESCE(SUM(tokens_used), 0) AS t
+         FROM sessions
+         WHERE ip_hash = ?1 AND created_at >= ?2`,
+      )
+      .bind(ipHash, now - windowMs)
+      .first<{ n: number; t: number }>();
+    return { sessions: row?.n ?? 0, tokens: row?.t ?? 0 };
+  }
 }

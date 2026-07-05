@@ -29,6 +29,27 @@ export async function createSession(
   const userAgent = request.headers.get("User-Agent");
 
   const now = Date.now();
+
+  // IP 维度限流:窗内会话数或累计 token 达上限则拒绝新建会话。
+  // unknown(拿不到真实 IP)豁免,否则此类请求会共享同一哈希互相误伤。
+  if (ip !== "unknown") {
+    const usage = await store.getIpUsageWithin(
+      ipHash,
+      cfg.ipRateLimitWindowMs,
+      now,
+    );
+    if (
+      usage.sessions >= cfg.ipSessionLimit ||
+      usage.tokens >= cfg.ipTokenLimit
+    ) {
+      return jsonError(
+        429,
+        "ip_rate_limited",
+        `访问过于频繁:同一网络 ${cfg.ipRateLimitDays} 天内最多创建 ${cfg.ipSessionLimit} 个会话或消耗 ${cfg.ipTokenLimit} token,请稍后再来。`,
+      );
+    }
+  }
+
   const session = await store.create(now, { ipHash, userAgent });
 
   const body = {

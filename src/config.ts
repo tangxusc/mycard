@@ -6,11 +6,21 @@ import type { Env } from "./env.d.ts";
  * @returns 解析后的运行时配置常量
  */
 export function loadConfig(env: Env) {
+  // IP 维度限流的时间窗天数;派生毫秒窗口供聚合查询使用
+  const ipRateLimitDays = parseIntOr(env.IP_RATE_LIMIT_DAYS, 7);
   return {
     // 每会话 token 预算;累加 usage.total_tokens 达到即强制断开
     tokenBudget: parseIntOr(env.TOKEN_BUDGET, 10000),
     // 同一邮箱发送简历的限频天数
     emailRateLimitDays: parseIntOr(env.EMAIL_RATE_LIMIT_DAYS, 7),
+    // ---- IP 维度限流:时间窗内单 IP 的会话数与 token 硬上限 ----
+    ipRateLimitDays,
+    // 时间窗毫秒数(供 sessions 表 created_at 范围过滤)
+    ipRateLimitWindowMs: ipRateLimitDays * 24 * 60 * 60 * 1000,
+    // 窗内单 IP 最大会话数
+    ipSessionLimit: parseIntOr(env.IP_SESSION_LIMIT, 100),
+    // 窗内单 IP 最大累计 token
+    ipTokenLimit: parseIntOr(env.IP_TOKEN_LIMIT, 100000),
   };
 }
 

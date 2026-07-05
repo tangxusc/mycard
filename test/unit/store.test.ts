@@ -57,6 +57,65 @@ describe("SessionStore", () => {
     const store = new SessionStore(env.DB);
     expect(await store.get("no-such-id")).toBeNull();
   });
+
+  describe("getIpUsageWithin(IP 维度用量聚合)", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const WINDOW = 7 * DAY;
+
+    it("同一 IP 多会话:会话数与 token 累计正确求和", async () => {
+      const store = new SessionStore(env.DB);
+      // 用唯一 ipHash 隔离本用例,避免与其他用例的会话相互污染
+      const ip = "ip-usage-sum";
+      const now = 500 * DAY;
+      const a = await store.create(now, { ipHash: ip });
+      const b = await store.create(now, { ipHash: ip });
+      await store.recordTurn(a.id, 300, 100000, now);
+      await store.recordTurn(b.id, 700, 100000, now);
+
+      const usage = await store.getIpUsageWithin(ip, WINDOW, now + DAY);
+      expect(usage.sessions).toBe(2);
+      expect(usage.tokens).toBe(1000);
+    });
+
+    it("时间窗边界:恰好 now-windowMs 计入,更早一毫秒排除", async () => {
+      const store = new SessionStore(env.DB);
+      const ip = "ip-usage-boundary";
+      const now = 600 * DAY;
+      // 边界内:created_at 恰为 now-WINDOW(>= 判定应计入)
+      const inWin = await store.create(now - WINDOW, { ipHash: ip });
+      await store.recordTurn(inWin.id, 100, 100000, now);
+      // 边界外:再早 1ms
+      const outWin = await store.create(now - WINDOW - 1, { ipHash: ip });
+      await store.recordTurn(outWin.id, 999, 100000, now);
+
+      const usage = await store.getIpUsageWithin(ip, WINDOW, now);
+      expect(usage.sessions).toBe(1);
+      expect(usage.tokens).toBe(100);
+    });
+
+    it("不同 IP 相互隔离,互不计入", async () => {
+      const store = new SessionStore(env.DB);
+      const now = 700 * DAY;
+      const x = await store.create(now, { ipHash: "ip-x" });
+      await store.recordTurn(x.id, 500, 100000, now);
+      await store.create(now, { ipHash: "ip-y" });
+
+      const usage = await store.getIpUsageWithin("ip-x", WINDOW, now);
+      expect(usage.sessions).toBe(1);
+      expect(usage.tokens).toBe(500);
+    });
+
+    it("未知 IP 无记录时返回 {0, 0}(COALESCE 兜底)", async () => {
+      const store = new SessionStore(env.DB);
+      const usage = await store.getIpUsageWithin(
+        "ip-never-seen",
+        WINDOW,
+        800 * DAY,
+      );
+      expect(usage.sessions).toBe(0);
+      expect(usage.tokens).toBe(0);
+    });
+  });
 });
 
 describe("EmailLogStore", () => {

@@ -4,10 +4,22 @@ import { loadConfig } from "../config.ts";
 import { SessionStore } from "../store/sessions.ts";
 import { getCookie } from "../lib/cookie.ts";
 import { validateMessage } from "../lib/validation.ts";
+import { sha256Hex } from "../lib/hash.ts";
 import { SESSION_COOKIE } from "./session.ts";
 import { AgentScopeChatAgent } from "../agent/agentscope.ts";
 import { buildToolkit } from "../agent/toolkit.ts";
 import type { ChatAgent } from "../agent/types.ts";
+
+// 模块级惰性缓存 unknown IP 的哈希:CF-Connecting-IP 缺失时会话 ip_hash 即此值,
+// 需豁免限流(否则本地/无 IP 请求会共享同一哈希互相累加而误触上限)。
+// 惰性计算避免 top-level await 让模块加载异步化。
+let unknownIpHashCache: string | null = null;
+async function getUnknownIpHash(): Promise<string> {
+  if (unknownIpHashCache === null) {
+    unknownIpHashCache = await sha256Hex("unknown");
+  }
+  return unknownIpHashCache;
+}
 
 /**
  * 处理一轮对话。
@@ -61,6 +73,33 @@ export async function chat(
   const v = validateMessage(body.message);
   if (!v.ok) {
     return jsonError(400, "invalid_input", v.reason);
+  }
+
+  // IP 维度硬上限:token 每轮增长,故每轮校验。复用会话行已存的 ip_hash,
+  // 不重复读请求头。放在运行 agent 前,超限这轮不计费、不调模型。
+  const unknownIpHash = await getUnknownIpHash();
+  if (session.ip_hash && session.ip_hash !== unknownIpHash) {
+    const usage = await store.getIpUsageWithin(
+      session.ip_hash,
+      cfg.ipRateLimitWindowMs,
+      Date.now(),
+    );
+    if (
+      usage.sessions >= cfg.ipSessionLimit ||
+      usage.tokens >= cfg.ipTokenLimit
+    ) {
+      // 429 区分"IP 限流"与单会话预算耗尽的 409;disconnected 复用前端终止逻辑
+      return json(
+        {
+          disconnected: true,
+          ipRateLimited: true,
+          tokensUsed: session.tokens_used,
+          tokenBudget: cfg.tokenBudget,
+          message: `同一网络用量已达上限(${cfg.ipRateLimitDays} 天内 ${cfg.ipSessionLimit} 会话 / ${cfg.ipTokenLimit} token),会话结束。`,
+        },
+        { status: 429 },
+      );
+    }
   }
 
   // 运行一轮对话(默认用 AgentScope 实现 + 简历工具;测试可注入 mock)

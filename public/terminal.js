@@ -110,6 +110,14 @@
     println("正在建立连接...", "system");
     try {
       const res = await fetch("/api/session", { method: "POST" });
+      // IP 限流(429):显示后端友好提示,刷新无用,不落入通用"刷新重试"文案
+      if (res.status === 429) {
+        const data = await res.json().catch(function () {
+          return null;
+        });
+        println((data && data.message) || "访问过于频繁,请稍后再来。", "error");
+        return;
+      }
       if (!res.ok) throw new Error("session failed: " + res.status);
       const data = await res.json();
       sessionId = data.sessionId;

@@ -16,7 +16,7 @@
 src/
   index.ts              Worker 入口 + 路由分流(/api/* → 路由表,其余 → ASSETS)
   router.ts             轻量路由表(支持 :param)
-  config.ts             常量(TOKEN_BUDGET、限频天数、MAX_MESSAGE_BYTES、MAX_TOOL_ITERATIONS)
+  config.ts             常量(TOKEN_BUDGET、邮箱/IP 限流参数、MAX_MESSAGE_BYTES、MAX_TOOL_ITERATIONS)
   content.ts            打包导入 welcome.md/resume.md
   env.d.ts              Env 类型(补充 secrets 到 Cloudflare.Env)
   api/
@@ -48,6 +48,13 @@ public/                   终端页面(index.html/terminal.*)+ 后台(admin.*)
 3. Agent 用 `replyStream()` 迭代事件,在 `MODEL_CALL_END` 累加 `input_tokens+output_tokens`;记忆经 `D1Storage` 存 `agent_state`(agent_id=会话 id)。
 4. 轮结束 `recordTurn` 累加 token,达 `TOKEN_BUDGET`(10000)即置 `disconnected`;后续请求返回 409。
 
+### IP 维度限流(滥用防护)
+- 目的:单会话 token 预算无法阻止访客反复刷新建新会话绕过成本上限,故增加**按 IP** 的会话数与 token 双硬上限。
+- 数据来源:直接对 `sessions` 表聚合(`SessionStore.getIpUsageWithin`):`COUNT(*)` 与 `SUM(tokens_used)` where `ip_hash=? AND created_at >= now-窗口`。token 随每轮动态增长,D1 是唯一权威,不用 KV 缓存(会漂移)。索引 `idx_sessions_ip_created(ip_hash, created_at)`(migration 0002)。
+- 两处硬上限检查:①`POST /api/session` 创建期——超限拒绝建会话,返回 **429** `ip_rate_limited`;②`POST /api/chat` 每轮——超限结束当前会话,返回 **429** 带 `disconnected:true`(复用前端终止逻辑)+ `ipRateLimited:true`。均在调用模型前拦截,不计费。
+- unknown 豁免:`CF-Connecting-IP` 缺失时回退 `"unknown"`,所有此类请求哈希相同,豁免限流(否则互相误伤、污染本地测试)。
+- 配置(env vars,`config.ts` 解析):`IP_RATE_LIMIT_DAYS`(7)、`IP_SESSION_LIMIT`(100)、`IP_TOKEN_LIMIT`(100000)。
+
 ### 发送简历(工具调用)
 - 访客索要简历 → 模型调 `send_resume(email)`。
 - 工具内独立校验邮箱(不信任模型)→ KV 快路径 + D1 权威双查 7 天限频 → Resend 发送 → 双写 email_log(sent)+ KV(TTL 7 天)。
@@ -62,12 +69,12 @@ public/                   终端页面(index.html/terminal.*)+ 后台(admin.*)
 - 邮箱:trim 前检查换行防邮件头注入(模糊测试发现并修复);归一化小写 + 长度上限。
 - 工具:唯一副作用出口;send_resume 邮箱工具内独立校验;工具循环上界 `maxIters=5`。
 - Secret:全走 `wrangler secret put` / `.dev.vars`(gitignore),不入库/日志/响应。
-- 滥用:每会话 10k token 硬顶;邮箱 7 天限频(D1 权威);IP 仅存 sha256 哈希。
+- 滥用:每会话 10k token 硬顶;**每 IP 7 天 100 会话 / 10 万 token 双硬顶**(D1 聚合,创建期 + 每轮双检查,unknown 豁免);邮箱 7 天限频(D1 权威);IP 仅存 sha256 哈希。
 - Admin:恒定时间密码比较;JWT 短有效期 + 黑名单登出;cookie httpOnly+Secure+SameSite=Strict。
 
 ## 测试与覆盖率
-- 65 个测试(单元 + 集成 + 模糊),全部通过。
-- istanbul 覆盖率:语句 90.7% / 分支 81.2% / 函数 92% / 行 91.8%,均 ≥ 80% 门槛。
+- 77 个测试(单元 + 集成 + 模糊),全部通过。
+- istanbul 覆盖率:语句 91.1% / 分支 82.1% / 函数 92.2% / 行 92.17%,均 ≥ 80% 门槛。
 - 说明:`agent/agentscope.ts` 为 AgentScope 集成层,仅在真实 DeepSeek 下执行(P3 已用真实 key 端到端验证:token 累加、D1 记忆、会话隔离);单测用 ChatAgent 接口 mock 覆盖 chat 处理器逻辑。
 
 ## 待验证(交付前)

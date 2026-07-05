@@ -2,6 +2,7 @@ import { env, applyD1Migrations } from "cloudflare:test";
 import { describe, it, expect, beforeAll } from "vitest";
 import { chat } from "../../src/api/chat.ts";
 import { SessionStore } from "../../src/store/sessions.ts";
+import { sha256Hex } from "../../src/lib/hash.ts";
 import type { ChatAgent, AgentRunResult } from "../../src/agent/types.ts";
 
 beforeAll(async () => {
@@ -15,6 +16,18 @@ function mockAgent(tokens: number, reply = "好的"): ChatAgent {
       return { reply, tokensUsed: tokens };
     },
   };
+}
+
+// 记录调用次数的 mock agent:用于断言限流时未真正调用模型(未计费)
+function countingAgent(tokens: number): ChatAgent & { calls: number } {
+  const a = {
+    calls: 0,
+    async run(): Promise<AgentRunResult> {
+      a.calls += 1;
+      return { reply: "好的", tokensUsed: tokens };
+    },
+  };
+  return a;
 }
 
 // 构造带 body 的 POST 请求
@@ -103,5 +116,80 @@ describe("chat 处理器", () => {
     expect(res.status).toBe(502);
     const after = await store.get(s.id);
     expect(after!.tokens_used).toBe(0);
+  });
+
+  describe("IP 维度限流(每轮硬上限)", () => {
+    const now = Date.now();
+    // 超大预算参数:让 filler 会话堆高 token 时不触发单会话 disconnect
+    const HUGE = 1_000_000_000;
+
+    it("IP 累计 token 达上限:返回 429、ipRateLimited,且未调用模型", async () => {
+      const store = new SessionStore(env.DB);
+      const ip = await sha256Hex("ip-token-cap");
+      // 两个 filler 把该 IP 累计 token 堆到默认上限 100000
+      const f1 = await store.create(now, { ipHash: ip });
+      const f2 = await store.create(now, { ipHash: ip });
+      await store.recordTurn(f1.id, 50000, HUGE, now);
+      await store.recordTurn(f2.id, 50000, HUGE, now);
+      // 新建同 IP 的 active 会话发起对话
+      const target = await store.create(now, { ipHash: ip });
+
+      const agent = countingAgent(10);
+      const res = await chat(chatReq(target.id, "你好"), env, agent);
+      expect(res.status).toBe(429);
+      const body = (await res.json()) as {
+        disconnected: boolean;
+        ipRateLimited: boolean;
+      };
+      expect(body.disconnected).toBe(true);
+      expect(body.ipRateLimited).toBe(true);
+      // 限流拦截发生在运行 agent 之前:未计费
+      expect(agent.calls).toBe(0);
+      const after = await store.get(target.id);
+      expect(after!.tokens_used).toBe(0);
+    });
+
+    it("IP 会话数达上限:返回 429", async () => {
+      const store = new SessionStore(env.DB);
+      const ip = await sha256Hex("ip-session-cap");
+      // 默认 ipSessionLimit=100:建满 100 个(含 target 自身)
+      const created = [];
+      for (let i = 0; i < 99; i++) {
+        created.push(store.create(now, { ipHash: ip }));
+      }
+      await Promise.all(created);
+      const target = await store.create(now, { ipHash: ip });
+
+      const agent = countingAgent(10);
+      const res = await chat(chatReq(target.id, "你好"), env, agent);
+      expect(res.status).toBe(429);
+      expect(agent.calls).toBe(0);
+    });
+
+    it("同 IP 未超限:正常放行 200", async () => {
+      const store = new SessionStore(env.DB);
+      const ip = await sha256Hex("ip-under-limit");
+      const s = await store.create(now, { ipHash: ip });
+      const res = await chat(chatReq(s.id, "你好"), env, mockAgent(120));
+      expect(res.status).toBe(200);
+    });
+
+    it("unknown IP 豁免:即使堆高 token 也不限流", async () => {
+      const store = new SessionStore(env.DB);
+      // 与 session.ts 回退值一致:CF-Connecting-IP 缺失时 ipHash = sha256Hex("unknown")
+      const unknown = await sha256Hex("unknown");
+      // 堆到远超上限
+      const f1 = await store.create(now, { ipHash: unknown });
+      const f2 = await store.create(now, { ipHash: unknown });
+      const f3 = await store.create(now, { ipHash: unknown });
+      await store.recordTurn(f1.id, 90000, HUGE, now);
+      await store.recordTurn(f2.id, 90000, HUGE, now);
+      await store.recordTurn(f3.id, 90000, HUGE, now);
+      const target = await store.create(now, { ipHash: unknown });
+
+      const res = await chat(chatReq(target.id, "你好"), env, mockAgent(50));
+      // 未被限流:正常放行
+      expect(res.status).toBe(200);
+    });
   });
 });

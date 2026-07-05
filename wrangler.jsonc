@@ -43,7 +43,7 @@
     "IP_SESSION_LIMIT": "100",
     "IP_TOKEN_LIMIT": "100000",
     // DeepSeek 模型 id 与 endpoint(OpenAI 兼容)
-    "DEEPSEEK_MODEL": "deepseek-chat",
+    "DEEPSEEK_MODEL": "deepseek-v4-flash",
     "DEEPSEEK_BASE_URL": "https://api.deepseek.com",
     // Resend 发件地址(需在 Resend 验证域名)
     "RESEND_FROM": "card@example.com"

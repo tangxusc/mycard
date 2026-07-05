@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI 名片 · 后台</title>
+    <link rel="stylesheet" href="/admin.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- 登录视图 -->
+      <section id="login-view">
+        <h1>后台登录</h1>
+        <form id="login-form">
+          <input
+            id="password"
+            type="password"
+            placeholder="管理员密码"
+            aria-label="管理员密码"
+            autocomplete="current-password"
+          />
+          <button type="submit">登录</button>
+        </form>
+        <p id="login-error" class="error" hidden></p>
+      </section>
+
+      <!-- 仪表盘视图(登录后显示) -->
+      <section id="dashboard-view" hidden>
+        <header>
+          <h1>统计概览</h1>
+          <button id="logout-btn">登出</button>
+        </header>
+
+        <!-- 统计卡片 -->
+        <div id="stats" class="cards"></div>
+
+        <!-- 会话列表 -->
+        <h2>会话列表</h2>
+        <table id="sessions-table">
+          <thead>
+            <tr>
+              <th>会话</th>
+              <th>创建时间</th>
+              <th>tokens</th>
+              <th>轮数</th>
+              <th>状态</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+
+        <!-- 会话详情(点击某会话后展示对话) -->
+        <div id="session-detail" hidden>
+          <h2>对话详情</h2>
+          <div id="detail-content"></div>
+        </div>
+      </section>
+    </div>
+    <script src="/admin.js"></script>
+  </body>
+</html>

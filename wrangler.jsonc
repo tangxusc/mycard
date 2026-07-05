@@ -1,0 +1,49 @@
+{
+  // Cloudflare Worker 配置:单 Worker 同时托管静态终端页面(ASSETS)与 API
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mycard",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-05",
+  // nodejs_compat 必需:@agentscope-ai/agentscope 的子模块 barrel 静态 import 了
+  // fs/path/child_process/util/url 等 node 内置模块,ESM 加载期即求值;
+  // 开启后这些模块仅加载不执行(不注册文件类工具即安全)。参考 ~/code/workers-agentscope 实测。
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    // 静态资源目录;/api/* 之外的请求交给 ASSETS 处理
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "rules": [
+    // 把 .md 作为文本模块打包,使 content.ts 可 import 欢迎词/简历为字符串
+    { "type": "Text", "globs": ["**/*.md"], "fallthrough": false }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mycard",
+      // 部署前用 `wrangler d1 create mycard` 生成真实 id 填入;本地测试用 miniflare 无需真实 id
+      "database_id": "b61b24df-3e5f-4667-a5c4-0945c7ba3e7f",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "KV",
+      // 部署前用 `wrangler kv namespace create KV` 生成真实 id 填入
+      "id": "1f87142b7d6b48e58009bb547fb3e81b"
+    }
+  ],
+  "vars": {
+    // 每会话 token 预算;超出后强制断开
+    "TOKEN_BUDGET": "10000",
+    // 同一邮箱发送简历的限频天数
+    "EMAIL_RATE_LIMIT_DAYS": "7",
+    // DeepSeek 模型 id 与 endpoint(OpenAI 兼容)
+    "DEEPSEEK_MODEL": "deepseek-chat",
+    "DEEPSEEK_BASE_URL": "https://api.deepseek.com",
+    // Resend 发件地址(需在 Resend 验证域名)
+    "RESEND_FROM": "card@example.com"
+  }
+  // secrets(用 `wrangler secret put` 写入,不入配置文件):
+  //   DEEPSEEK_API_KEY, RESEND_API_KEY, ADMIN_PASSWORD, JWT_SECRET
+}

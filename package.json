@@ -1,0 +1,32 @@
+{
+  "name": "mycard",
+  "version": "0.1.0",
+  "description": "我的AI名片 —— 仿 SSH 终端的 AI 名片(Cloudflare Workers + D1 + KV + DeepSeek + Resend)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "types": "wrangler types",
+    "typecheck": "wrangler types && tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage",
+    "db:migrate:local": "wrangler d1 migrations apply mycard --local",
+    "db:migrate:remote": "wrangler d1 migrations apply mycard --remote"
+  },
+  "dependencies": {
+    "@agentscope-ai/agentscope": "0.0.12",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "0.18.0",
+    "@types/node": "^26.1.0",
+    "@vitest/coverage-istanbul": "^4.1.9",
+    "@vitest/coverage-v8": "4.1.9",
+    "fast-check": "4.8.0",
+    "typescript": "6.0.3",
+    "vitest": "4.1.9",
+    "wrangler": "4.107.0"
+  }
+}

@@ -1,0 +1,84 @@
+# 我的AI名片 · 架构说明
+
+> 本文档与代码同步维护。描述实际实现,非计划。
+
+## 技术栈
+
+- 运行时:Cloudflare Workers(单 Worker 托管静态终端页面 + API)
+- 存储:Cloudflare D1(会话/记忆/邮件日志)、KV(邮箱限频、admin 登出黑名单)
+- LLM:DeepSeek(`deepseek-chat`),经 `@agentscope-ai/agentscope@0.0.12`(AgentScope 2.0 TS)调用
+- 邮件:Resend HTTP API
+- 测试:vitest + `@cloudflare/vitest-pool-workers`(workerd 运行时)+ fast-check(模糊)+ istanbul 覆盖率
+
+## 目录结构
+
+```
+src/
+  index.ts              Worker 入口 + 路由分流(/api/* → 路由表,其余 → ASSETS)
+  router.ts             轻量路由表(支持 :param)
+  config.ts             常量(TOKEN_BUDGET、限频天数、MAX_MESSAGE_BYTES、MAX_TOOL_ITERATIONS)
+  content.ts            打包导入 welcome.md/resume.md
+  env.d.ts              Env 类型(补充 secrets 到 Cloudflare.Env)
+  api/
+    session.ts          POST /api/session、GET /api/session/status、GET /api/welcome
+    chat.ts             POST /api/chat(核心对话)
+    health.ts           GET /api/health
+    admin/
+      auth.ts           登录/登出/鉴权(JWT + KV 黑名单)
+      stats.ts          统计/会话列表/会话详情(带 admin 守卫)
+  agent/
+    types.ts            框架无关 ChatAgent 接口
+    agentscope.ts       AgentScope 实现(replyStream 计 token)
+    d1_storage.ts       D1Storage extends StorageBase(记忆持久化)
+    prompt.ts           系统提示词(职责边界 + 防注入)
+    toolkit.ts          注册 read_resume + send_resume
+    tools/              两个工具实现
+  store/                sessions / email_log / usage 的 D1 封装
+  services/             email(Resend)、ratelimit(KV)
+  lib/                  json / validation / jwt / cookie / hash / uuid
+migrations/0001_init.sql  D1 schema(agent_state / sessions / email_log)
+public/                   终端页面(index.html/terminal.*)+ 后台(admin.*)
+```
+
+## 关键流程
+
+### 对话与 token 预算
+1. `POST /api/session` 建会话(uuid),写 sessions 表,下发 httpOnly cookie `sid`。
+2. `POST /api/chat`:取会话 → 校验 active + 输入 → `AgentScopeChatAgent.run()`。
+3. Agent 用 `replyStream()` 迭代事件,在 `MODEL_CALL_END` 累加 `input_tokens+output_tokens`;记忆经 `D1Storage` 存 `agent_state`(agent_id=会话 id)。
+4. 轮结束 `recordTurn` 累加 token,达 `TOKEN_BUDGET`(10000)即置 `disconnected`;后续请求返回 409。
+
+### 发送简历(工具调用)
+- 访客索要简历 → 模型调 `send_resume(email)`。
+- 工具内独立校验邮箱(不信任模型)→ KV 快路径 + D1 权威双查 7 天限频 → Resend 发送 → 双写 email_log(sent)+ KV(TTL 7 天)。
+
+### Admin 后台(/admin)
+- 密码(secret `ADMIN_PASSWORD`)恒定时间比较 → 签 HMAC-SHA256 JWT(含 jti/exp)→ httpOnly+Secure+SameSite=Strict cookie。
+- 守卫校验 JWT + KV 黑名单;登出把 jti 入黑名单。
+- 端点:stats(概览)、sessions(分页)、sessions/:id(对话详情,从 agent_state.context 解析)。
+
+## 安全要点(已实现)
+- 输入:message 长度上限 4KB + 去控制字符;所有入参校验。
+- 邮箱:trim 前检查换行防邮件头注入(模糊测试发现并修复);归一化小写 + 长度上限。
+- 工具:唯一副作用出口;send_resume 邮箱工具内独立校验;工具循环上界 `maxIters=5`。
+- Secret:全走 `wrangler secret put` / `.dev.vars`(gitignore),不入库/日志/响应。
+- 滥用:每会话 10k token 硬顶;邮箱 7 天限频(D1 权威);IP 仅存 sha256 哈希。
+- Admin:恒定时间密码比较;JWT 短有效期 + 黑名单登出;cookie httpOnly+Secure+SameSite=Strict。
+
+## 测试与覆盖率
+- 65 个测试(单元 + 集成 + 模糊),全部通过。
+- istanbul 覆盖率:语句 90.7% / 分支 81.2% / 函数 92% / 行 91.8%,均 ≥ 80% 门槛。
+- 说明:`agent/agentscope.ts` 为 AgentScope 集成层,仅在真实 DeepSeek 下执行(P3 已用真实 key 端到端验证:token 累加、D1 记忆、会话隔离);单测用 ChatAgent 接口 mock 覆盖 chat 处理器逻辑。
+
+## 待验证(交付前)
+- 真实工具调用链路:read_resume/send_resume 单测用 mock Resend 全通过,但"真实模型调用工具 + 真实发信"未跑(缺 Resend 收件邮箱)。部署前需用真实 DeepSeek + Resend key 验证。
+
+## 本地开发
+```
+npm install
+npx wrangler d1 migrations apply mycard --local
+# .dev.vars 填 DEEPSEEK_API_KEY / RESEND_API_KEY / ADMIN_PASSWORD / JWT_SECRET / RESEND_FROM
+npm run dev          # 终端页 /,后台 /admin
+npm test             # 全部测试
+npm run coverage     # 覆盖率(istanbul)
+```

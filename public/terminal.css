@@ -1,0 +1,106 @@
+/* 终端风格:暗色背景 + 等宽字体,模拟 SSH 会话 */
+:root {
+  --bg: #0b0e14;
+  --fg: #c5c8c6;
+  --green: #8ae234;
+  --dim: #6b7280;
+  --err: #ff6b6b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+#terminal {
+  font-family: "SFMono-Regular", "Menlo", "Consolas", "Liberation Mono",
+    monospace;
+  font-size: 14px;
+  line-height: 1.5;
+  padding: 16px;
+  min-height: 100vh;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+#output {
+  /* 输出内容逐行追加 */
+}
+
+.line {
+  margin: 0;
+}
+
+/* 助手回复与系统提示的区分色 */
+.line.assistant {
+  color: var(--fg);
+}
+.line.system {
+  color: var(--dim);
+}
+.line.user {
+  color: var(--green);
+}
+.line.error {
+  color: var(--err);
+}
+
+.input-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.prompt {
+  color: var(--green);
+  flex: none;
+}
+
+#input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: var(--fg);
+  font: inherit;
+  outline: none;
+  caret-color: var(--green);
+}
+
+/* 光标闪烁(用于打字机等待态) */
+.cursor::after {
+  content: "▋";
+  color: var(--green);
+  animation: blink 1s step-end infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* 底部状态栏:展示连接状态与 token 用量 */
+.status {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 6px 16px;
+  font-family: "SFMono-Regular", "Menlo", "Consolas", monospace;
+  font-size: 12px;
+  background: #05070c;
+  border-top: 1px solid #1c2230;
+}
+.status.connected {
+  color: var(--green);
+}
+.status.disconnected {
+  color: var(--err);
+}

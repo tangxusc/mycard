@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI 名片</title>
+    <link rel="stylesheet" href="/terminal.css" />
+  </head>
+  <body>
+    <!-- 终端外壳:输出区 + 输入行,模拟 SSH 登录会话 -->
+    <div id="terminal" role="log" aria-live="polite" aria-label="终端输出">
+      <div id="output"></div>
+      <div id="input-line" class="input-line" hidden>
+        <span class="prompt">guest@mycard:~$</span>
+        <input
+          id="input"
+          type="text"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          aria-label="输入你的问题"
+        />
+      </div>
+    </div>
+    <div id="status-bar" class="status" aria-live="polite"></div>
+    <script src="/terminal.js"></script>
+  </body>
+</html>

@@ -43,12 +43,15 @@
   }
 
   /**
-   * 逐字打印文本(打字机效果)。
-   * @param {string} text 文本
+   * 逐字打印文本(打字机效果),可选在打印完成后按 Markdown 渲染整段。
+   * 逐字阶段始终用 textContent(纯文本),规避逐字往 innerHTML 追加破坏标签闭合;
+   * 打字机跑完后再一次性把整段替换为渲染好的 HTML,兼顾终端手感与富文本呈现。
+   * @param {string} text 文本(render 为真时视为 Markdown 源)
    * @param {string} cls 行样式类
-   * @returns {Promise<void>} 打印完成
+   * @param {boolean} [render] 为真时,打字结束后把整段渲染为 Markdown HTML
+   * @returns {Promise<void>} 打印(及渲染)完成
    */
-  function typeln(text, cls) {
+  function typeln(text, cls, render) {
     return new Promise((resolve) => {
       const div = document.createElement("div");
       div.className = "line" + (cls ? " " + cls : "");
@@ -61,6 +64,13 @@
         if (i < text.length) {
           setTimeout(step, 12);
         } else {
+          // 打字结束:如需渲染 Markdown,整段替换为消毒后的 HTML,
+          // 并加 markdown class 让 CSS 覆盖 pre-wrap、套用富文本样式
+          if (render && typeof window.renderMarkdown === "function") {
+            div.classList.add("markdown");
+            div.innerHTML = window.renderMarkdown(text);
+            window.scrollTo(0, document.body.scrollHeight);
+          }
           resolve();
         }
       };
@@ -128,10 +138,9 @@
         "system",
       );
       println("", "system");
-      const lines = String(data.welcome || "").split("\n");
-      for (const line of lines) {
-        await typeln(line, "assistant");
-      }
+      // 欢迎词是 Markdown(含列表等块结构),整段打字后一次性渲染;
+      // 不再按 \n 拆行(逐行会把列表拆成独立行,破坏块结构)
+      await typeln(String(data.welcome || ""), "assistant", true);
       inputLine.hidden = false;
       renderStatus();
       input.focus();
@@ -162,7 +171,7 @@
 
       if (res.status === 409 || (data && data.disconnected)) {
         if (data && data.reply) {
-          await typeln(data.reply, "assistant");
+          await typeln(data.reply, "assistant", true);
         }
         endSession();
         return;
@@ -171,7 +180,7 @@
         println((data && data.message) || "请求出错。", "error");
         return;
       }
-      await typeln(data.reply || "", "assistant");
+      await typeln(data.reply || "", "assistant", true);
       if (data.disconnected) {
         endSession();
       }

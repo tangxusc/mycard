@@ -20,7 +20,7 @@ describe("POST /api/session", () => {
       welcome: string;
     };
     expect(body.sessionId).toMatch(/[0-9a-f-]{36}/);
-    expect(body.tokenBudget).toBe(10000);
+    expect(body.tokenBudget).toBe(100000);
     expect(body.welcome).toContain("欢迎");
     // 下发了 httpOnly 会话 cookie
     const setCookie = res.headers.get("Set-Cookie") ?? "";
@@ -67,11 +67,11 @@ describe("POST /api/session:IP 维度限流(创建期硬上限)", () => {
   it("同 IP 累计 token 达上限后新建返回 429", async () => {
     const ip = "10.0.0.2";
     const ipHash = await sha256Hex(ip);
-    // 两个会话把累计 token 堆到默认上限 100000(用超大预算避免单会话断开)
+    // 两个会话把累计 token 堆到上限 1000000(IP_TOKEN_LIMIT,用超大预算避免单会话断开)
     const a = await store.create(now, { ipHash });
     const b = await store.create(now, { ipHash });
-    await store.recordTurn(a.id, 60000, 1_000_000_000, now);
-    await store.recordTurn(b.id, 40000, 1_000_000_000, now);
+    await store.recordTurn(a.id, 600000, 1_000_000_000, now);
+    await store.recordTurn(b.id, 400000, 1_000_000_000, now);
 
     const rejected = await createWithIp(ip);
     expect(rejected.status).toBe(429);

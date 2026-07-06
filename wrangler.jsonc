@@ -35,13 +35,13 @@
   ],
   "vars": {
     // 每会话 token 预算;超出后强制断开
-    "TOKEN_BUDGET": "10000",
+    "TOKEN_BUDGET": "100000",
     // 同一邮箱发送简历的限频天数
     "EMAIL_RATE_LIMIT_DAYS": "7",
     // IP 维度限流:窗口天数 / 窗内最大会话数 / 窗内最大累计 token
     "IP_RATE_LIMIT_DAYS": "7",
     "IP_SESSION_LIMIT": "100",
-    "IP_TOKEN_LIMIT": "100000",
+    "IP_TOKEN_LIMIT": "1000000",
     // DeepSeek 模型 id 与 endpoint(OpenAI 兼容)
     "DEEPSEEK_MODEL": "deepseek-v4-flash",
     "DEEPSEEK_BASE_URL": "https://api.deepseek.com",

@@ -23,6 +23,10 @@
       </div>
     </div>
     <div id="status-bar" class="status" aria-live="polite"></div>
+    <!-- 顺序关键:先加载解析/消毒库,再定义 renderMarkdown,最后加载依赖它的主逻辑 -->
+    <script src="/vendor/marked.umd.js"></script>
+    <script src="/vendor/purify.min.js"></script>
+    <script src="/markdown.js"></script>
     <script src="/terminal.js"></script>
   </body>
 </html>

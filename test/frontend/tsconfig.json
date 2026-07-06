@@ -1,0 +1,14 @@
+{
+  // 前端测试专用:renderMarkdown 在浏览器 DOM 环境运行,需 DOM 类型。
+  // 与主 tsconfig(面向 Workers,lib 不含 DOM)隔离,避免 DOM 类型污染后端。
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    // 追加 DOM/DOM.Iterable,提供 window/document/Element 等浏览器全局
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    // 测试用 vitest 全局与 node 内置(readFileSync 等)
+    "types": ["node", "vitest/globals"]
+  },
+  "include": ["./**/*.ts"],
+  // 覆盖继承来的 exclude(主配置排除了 test/frontend,这里需清空否则无输入)
+  "exclude": ["node_modules"]
+}

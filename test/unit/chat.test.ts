@@ -60,8 +60,8 @@ describe("chat 处理器", () => {
     const store = new SessionStore(env.DB);
     const s = await store.create(Date.now());
 
-    // 单轮消耗超过 10000 预算 → 断开
-    const res = await chat(chatReq(s.id, "介绍一下"), env, mockAgent(10001));
+    // 单轮消耗超过 100000 预算(TOKEN_BUDGET) → 断开
+    const res = await chat(chatReq(s.id, "介绍一下"), env, mockAgent(100001));
     const body = (await res.json()) as { disconnected: boolean };
     expect(res.status).toBe(200);
     expect(body.disconnected).toBe(true);
@@ -126,11 +126,11 @@ describe("chat 处理器", () => {
     it("IP 累计 token 达上限:返回 429、ipRateLimited,且未调用模型", async () => {
       const store = new SessionStore(env.DB);
       const ip = await sha256Hex("ip-token-cap");
-      // 两个 filler 把该 IP 累计 token 堆到默认上限 100000
+      // 两个 filler 把该 IP 累计 token 堆到上限 1000000(IP_TOKEN_LIMIT)
       const f1 = await store.create(now, { ipHash: ip });
       const f2 = await store.create(now, { ipHash: ip });
-      await store.recordTurn(f1.id, 50000, HUGE, now);
-      await store.recordTurn(f2.id, 50000, HUGE, now);
+      await store.recordTurn(f1.id, 500000, HUGE, now);
+      await store.recordTurn(f2.id, 500000, HUGE, now);
       // 新建同 IP 的 active 会话发起对话
       const target = await store.create(now, { ipHash: ip });
 

@@ -21,5 +21,6 @@
     "noEmit": true
   },
   "include": ["src/**/*.ts", "test/**/*.ts", "worker-configuration.d.ts"],
-  "exclude": ["node_modules", "dist", ".wrangler"]
+  // test/frontend 用独立 tsconfig(需 DOM lib),此处排除以免用无 DOM 配置误报
+  "exclude": ["node_modules", "dist", ".wrangler", "test/frontend"]
 }
